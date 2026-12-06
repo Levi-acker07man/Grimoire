@@ -1,0 +1,19 @@
+# model weights and llama.cpp slot dumps (large, and may hold cached prompts)
+*.gguf
+*.bin
+slots/
+
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# secrets
+.env
+*.key
+
+# editor / OS
+.vscode/
+.DS_Store
+venv/
