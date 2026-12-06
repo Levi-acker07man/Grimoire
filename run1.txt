@@ -1,0 +1,9 @@
+A. P, first time                cache_n=    0   prompt_n=  904
+B. P again, same slot           cache_n=  903   prompt_n=    1
+C. save slot 0 to disk          {'id_slot': 0, 'filename': 'p_slot.bin', 'n_saved': 904, 'n_written': 103693144, 'timings': {'save_ms': 274.309}}
+D. Q in slot 0 (pushes P off)   cache_n=    1   prompt_n=  482
+E. erase slot 0 and slot 1      {'id_slot': 0, 'n_erased': 483} {'id_slot': 1, 'n_erased': 0}
+F. P after erasing everything   cache_n=  903   prompt_n=    1
+G. disk copy still there?       True 104 MB
+H. restore disk copy -> slot 1  {'id_slot': 1, 'filename': 'p_slot.bin', 'n_restored': 904, 'n_read': 103693144, 'timings': {'restore_ms': 122.634}}
+I. P in slot 1                  cache_n=  903   prompt_n=    1
