@@ -5,6 +5,9 @@ import httpx
 app=FastAPI()
 
 LLAMA_URL = "http://localhost:8080/v1/chat/completions"
+OLLAMA_URL = "http://localhost:11434/api/embed"
+EMBED_MODEL = "nomic-embed-text"
+
 documents = []  # list to store the documents
 chunks = []  # list to store the chunks
 
@@ -31,6 +34,8 @@ async def ask(q: Question):# define the endpoint to handle the request
             r = await client.post(LLAMA_URL, json=body)    #reply from llama server
         except httpx.HTTPError:
             raise HTTPException(status_code=503, detail="Error occurred while fetching response from Llama server")
+        except httpx.TimeoutException:
+            raise HTTPException(status_code=504, detail="Embedding server (Ollama) took too long")
     data = r.json()
     answer = data["choices"][0]["message"]["content"]
     return {"answer": answer}
@@ -43,28 +48,41 @@ def chunk_text(text, size=500, overlap=50): #fucniton to split the text into chu
         start+=size- overlap
     return pieces
 
-@app.post("/documents",status_code=201)
-def create_document(doc: DocumentIn):
-    doc_id=len(documents) + 1#will generate a new documnet_id according to le of document 
+async def embed(texts):
+    body = {"model": EMBED_MODEL, "input": texts}
+    try:
+        async with httpx.AsyncClient(timeout=120) as client:
+            r = await client.post(OLLAMA_URL, json=body)
+    except httpx.ConnectError:
+        raise HTTPException(status_code=503, detail="Embedding server (Ollama) is not running")
+    return r.json()["embeddings"]
+
+@app.post("/documents", status_code=201)
+async def create_document(doc: DocumentIn):
+    pieces = chunk_text(doc.text)
+    vectors = await embed(["search_document: " + p for p in pieces])
+
+    doc_id = len(documents) + 1
     documents.append({
         "id": doc_id,
         "user_id": doc.user_id,
         "title": doc.title,
-        "text": doc.text
+        "text": doc.text,
     })
 
-    chunk_ids=[]
-    for piece in chunk_text(doc.text):
-        chunk_id=len(chunks) + 1
+    chunk_ids = []
+    for piece, vector in zip(pieces, vectors):
+        chunk_id = len(chunks) + 1
         chunks.append({
             "id": chunk_id,
             "doc_id": doc_id,
             "user_id": doc.user_id,
             "text": piece,
+            "vector": vector,
         })
         chunk_ids.append(chunk_id)
 
-    return{"doc_id":doc_id,"chunk_ids":chunk_ids}
+    return {"doc_id": doc_id, "chunk_ids": chunk_ids, "dims": len(vectors[0])}
 
 def find_document(docs_id):
     for doc in documents:
