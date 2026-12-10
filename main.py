@@ -1,6 +1,7 @@
 from fastapi import FastAPI,HTTPException
 from pydantic import BaseModel
 import httpx
+import math
 
 app=FastAPI()
 
@@ -56,6 +57,48 @@ async def embed(texts):
     except httpx.ConnectError:
         raise HTTPException(status_code=503, detail="Embedding server (Ollama) is not running")
     return r.json()["embeddings"]
+
+def cosine(a, b):
+    dot = sum(x * y for x, y in zip(a, b))
+    norm_a = math.sqrt(sum(x * x for x in a))
+    norm_b = math.sqrt(sum(y * y for y in b))
+    if norm_a == 0 or norm_b == 0:
+        return 0.0
+    return dot / (norm_a * norm_b)
+
+def search(query_vector, k=3):
+    scored = []
+    for chunk in chunks:
+        score = cosine(query_vector, chunk["vector"])
+        scored.append((score, chunk))
+    scored.sort(key=lambda pair: pair[0], reverse=True)
+    return scored[:k]
+
+
+class SearchIn(BaseModel):
+    question: str
+
+
+@app.post("/search")
+async def search_chunks(body: SearchIn):
+    if not chunks:
+        raise HTTPException(status_code=404, detail="No documents yet. POST /documents first.")
+
+    query_vector = (await embed(["search_query: " + body.question]))[0]
+    top = search(query_vector, k=3)
+
+    return {
+        "question": body.question,
+        "results": [
+            {
+                "chunk_id": c["chunk_id"],
+                "doc_id": c["doc_id"],
+                "score": round(s, 4),
+                "preview": c["text"][:120],
+            }
+            for s, c in top
+        ],
+    }
 
 @app.post("/documents", status_code=201)
 async def create_document(doc: DocumentIn):
