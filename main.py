@@ -24,23 +24,45 @@ class DocumentIn(BaseModel):
 
 
 
-@app.post("/ask")
-async def ask(q: Question):# define the endpoint to handle the request
-    body = {
-        "messages": [{"role": "user", "content": q.question}], # chat history block for the llama server
-        "max_tokens": 200,
-    }
-    async with httpx.AsyncClient(timeout=120) as client: ## send the request to the llama server and wait for the response 
-        try:
-            r = await client.post(LLAMA_URL, json=body)    #reply from llama server
-        except httpx.HTTPError:
-            raise HTTPException(status_code=503, detail="Error occurred while fetching response from Llama server")
-        except httpx.TimeoutException:
-            raise HTTPException(status_code=504, detail="Embedding server (Ollama) took too long")
-    data = r.json()
-    answer = data["choices"][0]["message"]["content"]
-    return {"answer": answer}
+def build_prompt(question, top):
+    context = "\n\n".join(f"[{c['id']}] {c['text']}" for _, c in top)
+    return (
+        "Answer the question using ONLY the context below.\n"
+        "If the answer is not in the context, reply exactly: I don't know. Write nothing else.\n"
+        "If you do answer, end with: Sources: followed by the chunk ids you used.\n\n"
+        f"Context:\n{context}\n\n"
+        f"Question: {question}"
+    )
 
+
+@app.post("/ask")
+async def ask(q: Question):
+    if not chunks:
+        raise HTTPException(status_code=404, detail="No documents yet. POST /documents first.")
+
+    query_vector = (await embed(["search_query: " + q.question]))[0]
+    top = search(query_vector, k=3)
+    prompt = build_prompt(q.question, top)
+
+    body = {
+        "messages": [{"role": "user", "content": prompt}],
+        "max_tokens": 150,
+        "temperature": 0.1,
+    }
+    try:
+        async with httpx.AsyncClient(timeout=300) as client:
+            r = await client.post(LLAMA_URL, json=body)
+    except httpx.ConnectError:
+        raise HTTPException(status_code=503, detail="AI server (llama-server) is not running")
+    except httpx.TimeoutException:
+        raise HTTPException(status_code=504, detail="AI server (llama-server) took too long")
+
+    answer = r.json()["choices"][0]["message"]["content"]
+    return {
+        "answer": answer,
+        "chunk_ids": [c["id"] for _, c in top],
+        "scores": [round(s, 4) for s, _ in top],
+    }
 def chunk_text(text, size=500, overlap=50):
     pieces = []
     start = 0
