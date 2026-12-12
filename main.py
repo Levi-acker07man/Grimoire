@@ -91,7 +91,7 @@ async def search_chunks(body: SearchIn):
         "question": body.question,
         "results": [
             {
-                "chunk_id": c["chunk_id"],
+                "chunk_id": c["id"],
                 "doc_id": c["doc_id"],
                 "score": round(s, 4),
                 "preview": c["text"][:120],
