@@ -41,12 +41,15 @@ async def ask(q: Question):# define the endpoint to handle the request
     answer = data["choices"][0]["message"]["content"]
     return {"answer": answer}
 
-def chunk_text(text, size=500, overlap=50): #fucniton to split the text into chunks t feed to the llama server
-    pieces=[]
-    start=0
+def chunk_text(text, size=500, overlap=50):
+    pieces = []
+    start = 0
     while start < len(text):
-        pieces.append(text[start:start+size])
-        start+=size- overlap
+        end = start + size
+        pieces.append(text[start:end])
+        if end >= len(text):     # this chunk already reached the end(to stop chunk making due to wastage of embedding when the text reaches the end)
+            break
+        start = end - overlap
     return pieces
 
 async def embed(texts):
