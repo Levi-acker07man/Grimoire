@@ -15,7 +15,9 @@ db = SessionLocal()
 try:
     doc = store.add_document(
         db,
-        filename="test.txt",
+        user_id="test",
+        title="test.txt",
+        body="three short test chunks",
         chunks=["about trains", "about salary", "about cats"],
         vectors=[fake_vector(0), fake_vector(1), fake_vector(2)],
     )

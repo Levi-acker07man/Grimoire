@@ -2,11 +2,12 @@ from sqlalchemy.orm import Session
 
 import models
 
-def add_document(db: Session, filename: str, chunks: list[str], vectors:list[list[float]])-> models.Document:
+def add_document(db: Session, user_id: str, title: str, body: str,
+                 chunks: list[str], vectors: list[list[float]]) -> models.Document:
     if len(chunks) != len(vectors):
         raise ValueError("each chunk needs exactly one vector")
 
-    doc = models.Document(filename=filename)
+    doc = models.Document(user_id=user_id, title=title, body=body)
     db.add(doc)
     db.flush()  # sends the INSERT now, so doc.id gets its number
 
@@ -27,3 +28,20 @@ def search(db: Session, query_vec: list[float], k: int = 3):
         .all()
     )
     return [(chunk, 1 - dist) for chunk, dist in rows]
+
+def get_document(db: Session, doc_id: int):
+    return db.query(models.Document).filter(models.Document.id == doc_id).first()
+
+
+def chunk_ids_of(db: Session, doc_id: int) -> list[int]:
+    rows = (
+        db.query(models.Chunk.id)
+        .filter(models.Chunk.document_id == doc_id)
+        .order_by(models.Chunk.position)
+        .all()
+    )
+    return [row.id for row in rows]
+
+
+def has_chunks(db: Session) -> bool:
+    return db.query(models.Chunk.id).first() is not None

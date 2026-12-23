@@ -9,8 +9,9 @@ class Document(Base):
     __tablename__="documents"
 
     id = Column(Integer, primary_key=True)
-    filename = Column(String, nullable=False)
-    owner = Column(String, nullable=False, server_default="demo")
+    user_id = Column(String, nullable=False, index=True)
+    title = Column(String, nullable=False)
+    body = Column(Text, nullable=False)  # the full original text
     created_at = Column(TIMESTAMP(timezone=True), nullable=False,
                         server_default=text("now()"))
 
