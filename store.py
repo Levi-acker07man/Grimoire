@@ -45,3 +45,22 @@ def chunk_ids_of(db: Session, doc_id: int) -> list[int]:
 
 def has_chunks(db: Session) -> bool:
     return db.query(models.Chunk.id).first() is not None
+
+
+def delete_document(db: Session, doc_id: int) -> dict:
+    chunk_ids = chunk_ids_of(db, doc_id)
+
+    db.query(models.Document).filter(models.Document.id == doc_id).delete(
+        synchronize_session=False)
+    db.commit()
+
+    chunks_left = (
+        db.query(models.Chunk.id)
+        .filter(models.Chunk.document_id == doc_id)
+        .count()
+    )
+    return {
+        "chunks_deleted": len(chunk_ids),
+        "chunk_ids": chunk_ids,
+        "chunks_left": chunks_left,
+    }

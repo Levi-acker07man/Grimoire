@@ -133,3 +133,20 @@ async def ask(q: Question, db: Session = Depends(get_db)):
         "chunk_ids": [c.id for c, _ in top],
         "scores": [round(s, 4) for _, s in top],
     }
+
+@app.delete("/documents/{doc_id}")
+def delete_document(doc_id: int, user_id: str, db: Session = Depends(get_db)):
+    doc = store.get_document(db, doc_id)
+    if doc is None:
+        raise HTTPException(status_code=404, detail=f"Document {doc_id} not found")
+    if doc.user_id != user_id:
+        raise HTTPException(status_code=403,
+                            detail="Only the owner can delete this document")
+
+    report = store.delete_document(db, doc_id)
+
+    return {
+        "doc_id": doc_id,
+        "database": report,
+        "llama_server": "not cleared yet (Phase 4b and 4c)",
+    }
