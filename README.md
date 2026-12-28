@@ -11,7 +11,7 @@
 | 1 | Prove the leak in llama.cpp | ✅ Done |
 | 2 | Basic RAG app (FastAPI + Ollama + llama-server) | ✅ Done |
 | 3 | Move storage to Postgres + pgvector | ✅ Done: the API stores and searches in Postgres, and data survives a restart |
-| 4 | One delete pipeline that removes every copy | ⏳ Planned |
+| 4 | One delete pipeline that removes every copy | 🔄 In progress: the database part works (4a) |
 | 5 | Automatic proof that the delete worked | ⏳ Planned |
 
 ---
@@ -29,7 +29,7 @@ But a RAG app copies your document into many places, and most of them are invisi
 | Slot (KV cache) | llama-server memory | `POST /slots/{id}?action=erase` |
 | RAM prompt cache | llama-server memory (`--cache-ram`) | **Not erase.** A restart, `--cache-ram 0`, or the new `/prompt-cache/clear` endpoint ([PR #32872](https://github.com/ggml-org/llama.cpp/pull/32872)) |
 | Slot files | Disk (`--slot-save-path`) | **Not erase.** Deleting the files |
-| Disk prompt cache | Disk (`--cache-disk`, newer builds) | Open question, being tested |
+| Disk prompt cache | Disk (`--cache-disk`, newer builds) | **Not erase, and not `/prompt-cache/clear`.** Deleting the `.cache` files (tested with the server stopped) |
 
 The deletion tools I found clean the database and the vector store. None of them touch the inference engine's caches. Grimoire's goal is to clean all of them and prove it.
 
@@ -130,7 +130,21 @@ The last line shows the cascade works: deleting only the document row also remov
 | pinned (`id_slot: 0`) | P, Q, P (no erase) | 161 |
 | pinned (`id_slot: 0`) | P, Q, erase, P | 0 |
 
-On that newer build, erase alone already gave a cold start when requests were pinned to a slot. Phase 1 (older build b12977, pinned, 904-token prompt) still got 903 back. So behaviour may differ between versions. Next step: re-run `probe.py` on a current build, both pinned and unpinned.
+The PR's own code is from Nov 23, so it is older than b12977 (Dec 4), which gave 903 back in Phase 1. On the PR's code, erase alone gave a cold start when requests were pinned to a slot. llama.cpp changed the cache lookup on Nov 24 ([#28992](https://github.com/ggml-org/llama.cpp/pull/28992)), so newer builds behave differently.
+
+**Retest on a newer build (Dec 27).** I built the PR merged into the newest `master` and ran `cache_probe.py` with a 1233-token prompt:
+
+| Where | Sequence | `cache_n` on the last P |
+|---|---|---|
+| RAM, pinned | P, Q, erase, P | 1232 |
+| RAM, pinned | P, Q, erase, clear, P | 0 |
+| RAM, not pinned | P, Q, erase, P | 1232 |
+| RAM, not pinned | P, Q, erase, clear, P | 0 |
+| Disk | P, Q, erase, stop, start, P | 1232 |
+| Disk | erase, clear, P (same server) | 1232 |
+| Disk | stop, delete the `.cache` file, start, P | 0 |
+
+The disk tests used `--cache-disk`. For Grimoire this means: erase is not enough, clear removes only the RAM copy, and the disk copy goes away only when its file is deleted. Phases 4b and 4c will clear all of them.
 
 ## Tech stack
 
@@ -150,6 +164,7 @@ grimoire/
 ├── store.py        # add_document() and search()
 ├── check_db.py     # storage test with fake vectors
 ├── probe.py        # Phase 1 leak probe
+├── cache_probe.py  # RAM and disk cache test on newer builds
 └── findings.md     # Phase 1 numbers
 ```
 
