@@ -3,6 +3,7 @@ from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+import cleaner
 import models
 import store
 from database import Base, engine, get_db
@@ -135,7 +136,7 @@ async def ask(q: Question, db: Session = Depends(get_db)):
     }
 
 @app.delete("/documents/{doc_id}")
-def delete_document(doc_id: int, user_id: str, db: Session = Depends(get_db)):
+async def delete_document(doc_id: int, user_id: str, db: Session = Depends(get_db)):
     doc = store.get_document(db, doc_id)
     if doc is None:
         raise HTTPException(status_code=404, detail=f"Document {doc_id} not found")
@@ -144,9 +145,13 @@ def delete_document(doc_id: int, user_id: str, db: Session = Depends(get_db)):
                             detail="Only the owner can delete this document")
 
     report = store.delete_document(db, doc_id)
+    slots = await cleaner.erase_slots()
+    files = cleaner.delete_slot_files()
 
     return {
         "doc_id": doc_id,
         "database": report,
-        "llama_server": "not cleared yet (Phase 4b and 4c)",
+        "slots": slots,
+        "slot_files": files,
+        "prompt_cache": "not cleared yet (Phase 4c)",
     }

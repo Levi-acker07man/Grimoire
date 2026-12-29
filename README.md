@@ -11,7 +11,7 @@
 | 1 | Prove the leak in llama.cpp | ✅ Done |
 | 2 | Basic RAG app (FastAPI + Ollama + llama-server) | ✅ Done |
 | 3 | Move storage to Postgres + pgvector | ✅ Done: the API stores and searches in Postgres, and data survives a restart |
-| 4 | One delete pipeline that removes every copy | 🔄 In progress: the database part works (4a) |
+| 4 | One delete pipeline that removes every copy | 🔄 In progress: the database, slots and slot files are cleared (4a, 4b) |
 | 5 | Automatic proof that the delete worked | ⏳ Planned |
 
 ---
@@ -144,7 +144,7 @@ The PR's own code is from Nov 23, so it is older than b12977 (Dec 4), which gave
 | Disk | erase, clear, P (same server) | 1232 |
 | Disk | stop, delete the `.cache` file, start, P | 0 |
 
-The disk tests used `--cache-disk`. For Grimoire this means: erase is not enough, clear removes only the RAM copy, and the disk copy goes away only when its file is deleted. Phases 4b and 4c will clear all of them.
+The disk tests used `--cache-disk`. For Grimoire this means: erase is not enough, clear removes only the RAM copy, and the disk copy goes away only when its file is deleted. Phase 4b clears the slots and slot files. Phase 4c will clear the RAM and disk copies.
 
 ## Tech stack
 
@@ -162,6 +162,7 @@ grimoire/
 ├── database.py     # Postgres connection; reads DATABASE_URL from .env
 ├── models.py       # documents and chunks tables
 ├── store.py        # add_document() and search()
+├── cleaner.py      # erases slots and deletes slot files
 ├── check_db.py     # storage test with fake vectors
 ├── probe.py        # Phase 1 leak probe
 ├── cache_probe.py  # RAM and disk cache test on newer builds
