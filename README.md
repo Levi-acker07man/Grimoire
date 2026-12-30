@@ -11,7 +11,7 @@
 | 1 | Prove the leak in llama.cpp | ✅ Done |
 | 2 | Basic RAG app (FastAPI + Ollama + llama-server) | ✅ Done |
 | 3 | Move storage to Postgres + pgvector | ✅ Done: the API stores and searches in Postgres, and data survives a restart |
-| 4 | One delete pipeline that removes every copy | 🔄 In progress: the database, slots and slot files are cleared (4a, 4b) |
+| 4 | One delete pipeline that removes every copy | ✅ Done: database, slots, slot files, RAM cache and disk cache |
 | 5 | Automatic proof that the delete worked | ⏳ Planned |
 
 ---
@@ -29,7 +29,7 @@ But a RAG app copies your document into many places, and most of them are invisi
 | Slot (KV cache) | llama-server memory | `POST /slots/{id}?action=erase` |
 | RAM prompt cache | llama-server memory (`--cache-ram`) | **Not erase.** A restart, `--cache-ram 0`, or the new `/prompt-cache/clear` endpoint ([PR #32872](https://github.com/ggml-org/llama.cpp/pull/32872)) |
 | Slot files | Disk (`--slot-save-path`) | **Not erase.** Deleting the files |
-| Disk prompt cache | Disk (`--cache-disk`, newer builds) | **Not erase, and not `/prompt-cache/clear`.** Deleting the `.cache` files (tested with the server stopped) |
+| Disk prompt cache | Disk (`--cache-disk`, newer builds) | **Not erase, and not `/prompt-cache/clear`.** Deleting the `.cache` files (tested with the server stopped and running) |
 
 The deletion tools I found clean the database and the vector store. None of them touch the inference engine's caches. Grimoire's goal is to clean all of them and prove it.
 
@@ -47,7 +47,7 @@ flowchart LR
     DB --> A3
     A4 -. "keeps hidden copies" .-> K["Slots, RAM prompt cache, slot files"]
     subgraph Delete["Delete (planned)"]
-        D1["DELETE /documents/{id}"] --> D2["Remove rows and vectors"] --> D3["Erase slots, delete slot files, clear RAM cache"] --> D4["Verify: cache_n = 0"]
+        D1["DELETE /documents/{id}"] --> D2["Remove rows and vectors"] --> D3["Erase slots, delete slot files, clear RAM and disk caches"] --> D4["Verify: cache_n = 0"]
     end
     classDef planned stroke-dasharray: 5 5;
     class D1,D2,D3,D4 planned;
@@ -55,7 +55,7 @@ flowchart LR
 
 1. **Upload.** The document is split into chunks, each chunk is embedded, and both are stored in Postgres.
 2. **Ask.** The question is embedded, pgvector finds the 3 closest chunks, and llama-server answers using only those chunks, citing their IDs.
-3. **Delete** *(Phase 4)*. One endpoint removes the database rows and vectors, erases every slot, deletes saved slot files and clears the RAM prompt cache.
+3. **Delete** *(Phase 4)*. One endpoint removes the database rows and vectors, erases every slot, deletes saved slot files and clears the RAM and disk prompt caches. `POST /cleanup` runs the cache part again if the AI server was off.
 4. **Verify** *(Phase 5)*. A test plants a unique "canary" string, deletes the document, and checks three things: re-sending the prompt gives `cache_n = 0`, the database holds 0 chunks for it, and no answer ever contains the canary.
 
 ## Phase 1: proving the leak
@@ -144,7 +144,7 @@ The PR's own code is from Nov 23, so it is older than b12977 (Dec 4), which gave
 | Disk | erase, clear, P (same server) | 1232 |
 | Disk | stop, delete the `.cache` file, start, P | 0 |
 
-The disk tests used `--cache-disk`. For Grimoire this means: erase is not enough, clear removes only the RAM copy, and the disk copy goes away only when its file is deleted. Phase 4b clears the slots and slot files. Phase 4c will clear the RAM and disk copies.
+The disk tests used `--cache-disk`. For Grimoire this means: erase is not enough, clear removes only the RAM copy, and the disk copy goes away only when its file is deleted. `DELETE /documents/{id}` now does all of this.
 
 ## Tech stack
 
@@ -162,7 +162,7 @@ grimoire/
 ├── database.py     # Postgres connection; reads DATABASE_URL from .env
 ├── models.py       # documents and chunks tables
 ├── store.py        # add_document() and search()
-├── cleaner.py      # erases slots and deletes slot files
+├── cleaner.py      # clears slots, slot files, RAM and disk caches
 ├── check_db.py     # storage test with fake vectors
 ├── probe.py        # Phase 1 leak probe
 ├── cache_probe.py  # RAM and disk cache test on newer builds
@@ -241,7 +241,7 @@ Then restart llama-server with `--cache-ram 0` and run the probe again. Restart 
 - [x] Phase 2: RAG app with FastAPI, Ollama embeddings and llama-server
 - [x] Phase 3a: Postgres + pgvector storage layer, tested
 - [x] Phase 3b: `/documents` and `/ask` use Postgres; data survives a restart
-- [ ] Phase 4: `DELETE /documents/{id}` removes rows, vectors, slots, slot files and the RAM prompt cache
+- [x] Phase 4: `DELETE /documents/{id}` removes rows, vectors, slots, slot files, the RAM prompt cache and the disk cache files
 - [ ] Phase 5: canary + `cache_n` tests in pytest; a deletion report
 - [ ] Later: user login (JWT), a ledger of every copy, Docker and CI
 
@@ -249,6 +249,8 @@ Then restart llama-server with `--cache-ram 0` and run the probe again. Restart 
 
 - Tested on one CPU-only laptop with small, fake documents.
 - llama.cpp's cache behaviour changes between versions, so results are tied to the builds named above.
+- A delete clears the caches for every user, not only for one document, and clearing the RAM cache needs a build with `/prompt-cache/clear`.
+- Postgres can keep deleted rows inside its files until it runs `VACUUM`.
 - Grimoire is a learning and research project, not a compliance tool.
 
 ## Related

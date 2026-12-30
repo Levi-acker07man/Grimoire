@@ -145,13 +145,16 @@ async def delete_document(doc_id: int, user_id: str, db: Session = Depends(get_d
                             detail="Only the owner can delete this document")
 
     report = store.delete_document(db, doc_id)
-    slots = await cleaner.erase_slots()
-    files = cleaner.delete_slot_files()
+    caches = await cleaner.clean_all()
 
     return {
         "doc_id": doc_id,
+        "complete": report["chunks_left"] == 0 and caches["ok"],
         "database": report,
-        "slots": slots,
-        "slot_files": files,
-        "prompt_cache": "not cleared yet (Phase 4c)",
+        "caches": caches,
     }
+
+
+@app.post("/cleanup")
+async def cleanup():
+    return await cleaner.clean_all()
