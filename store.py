@@ -19,10 +19,12 @@ def add_document(db: Session, user_id: str, title: str, body: str,
     db.refresh(doc)
     return doc
 
-def search(db: Session, query_vec: list[float], k: int = 3):
+def search(db: Session, query_vec: list[float], user_id: str, k: int = 3):
     distance = models.Chunk.embedding.cosine_distance(query_vec)
     rows = (
         db.query(models.Chunk, distance.label("distance"))
+        .join(models.Document, models.Document.id == models.Chunk.document_id)
+        .filter(models.Document.user_id == user_id)
         .order_by(distance)
         .limit(k)
         .all()
@@ -42,9 +44,13 @@ def chunk_ids_of(db: Session, doc_id: int) -> list[int]:
     )
     return [row.id for row in rows]
 
-
-def has_chunks(db: Session) -> bool:
-    return db.query(models.Chunk.id).first() is not None
+def has_chunks(db: Session, user_id: str) -> bool:
+    return (
+        db.query(models.Chunk.id)
+        .join(models.Document, models.Document.id == models.Chunk.document_id)
+        .filter(models.Document.user_id == user_id)
+        .first()
+    ) is not None
 
 
 def delete_document(db: Session, doc_id: int) -> dict:

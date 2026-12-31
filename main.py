@@ -1,6 +1,6 @@
 import httpx
 from fastapi import Depends, FastAPI, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 import cleaner
@@ -18,13 +18,28 @@ EMBED_MODEL = "nomic-embed-text"
 
 
 class Question(BaseModel):
-    question: str
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    user_id: str = Field(min_length=1)
+    question: str = Field(min_length=1)
 
 
 class DocumentIn(BaseModel):
-    user_id: str
-    title: str
-    text: str
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    user_id: str = Field(min_length=1)
+    title: str = Field(min_length=1)
+    text: str = Field(min_length=1)
+
+
+def get_own_document(db, doc_id, user_id):
+    doc = store.get_document(db, doc_id)
+    if doc is None:
+        raise HTTPException(status_code=404, detail=f"Document {doc_id} not found")
+    if doc.user_id != user_id:
+        raise HTTPException(status_code=403,
+                            detail="Only the owner can use this document")
+    return doc
 
 
 def chunk_text(text, size=500, overlap=50):
@@ -75,10 +90,8 @@ async def create_document(doc: DocumentIn, db: Session = Depends(get_db)):
 
 
 @app.get("/documents/{doc_id}")
-def get_document(doc_id: int, db: Session = Depends(get_db)):
-    doc = store.get_document(db, doc_id)
-    if doc is None:
-        raise HTTPException(status_code=404, detail=f"Document {doc_id} not found")
+def get_document(doc_id: int, user_id: str, db: Session = Depends(get_db)):
+    doc = get_own_document(db, doc_id, user_id)
     return {
         "document": {"id": doc.id, "user_id": doc.user_id, "title": doc.title,
                      "text": doc.body, "created_at": doc.created_at},
@@ -88,11 +101,11 @@ def get_document(doc_id: int, db: Session = Depends(get_db)):
 
 @app.post("/search")
 async def search_chunks(q: Question, db: Session = Depends(get_db)):
-    if not store.has_chunks(db):
+    if not store.has_chunks(db, q.user_id):
         raise HTTPException(status_code=404,
                             detail="No documents yet. POST /documents first.")
     query_vector = (await embed(["search_query: " + q.question]))[0]
-    top = store.search(db, query_vector, k=3)
+    top = store.search(db, query_vec=query_vector, user_id=q.user_id, k=3)
     return {
         "question": q.question,
         "results": [
@@ -105,12 +118,12 @@ async def search_chunks(q: Question, db: Session = Depends(get_db)):
 
 @app.post("/ask")
 async def ask(q: Question, db: Session = Depends(get_db)):
-    if not store.has_chunks(db):
+    if not store.has_chunks(db, q.user_id):
         raise HTTPException(status_code=404,
                             detail="No documents yet. POST /documents first.")
 
     query_vector = (await embed(["search_query: " + q.question]))[0]
-    top = store.search(db, query_vector, k=3)
+    top = store.search(db, query_vec=query_vector, user_id=q.user_id, k=3)
     prompt = build_prompt(q.question, top)
 
     body = {
@@ -135,14 +148,10 @@ async def ask(q: Question, db: Session = Depends(get_db)):
         "scores": [round(s, 4) for _, s in top],
     }
 
+
 @app.delete("/documents/{doc_id}")
 async def delete_document(doc_id: int, user_id: str, db: Session = Depends(get_db)):
-    doc = store.get_document(db, doc_id)
-    if doc is None:
-        raise HTTPException(status_code=404, detail=f"Document {doc_id} not found")
-    if doc.user_id != user_id:
-        raise HTTPException(status_code=403,
-                            detail="Only the owner can delete this document")
+    get_own_document(db, doc_id, user_id)
 
     report = store.delete_document(db, doc_id)
     caches = await cleaner.clean_all()

@@ -46,11 +46,11 @@ flowchart LR
     end
     DB --> A3
     A4 -. "keeps hidden copies" .-> K["Slots, RAM prompt cache, slot files"]
-    subgraph Delete["Delete (planned)"]
+    subgraph Delete
         D1["DELETE /documents/{id}"] --> D2["Remove rows and vectors"] --> D3["Erase slots, delete slot files, clear RAM and disk caches"] --> D4["Verify: cache_n = 0"]
     end
     classDef planned stroke-dasharray: 5 5;
-    class D1,D2,D3,D4 planned;
+    class D4 planned;
 ```
 
 1. **Upload.** The document is split into chunks, each chunk is embedded, and both are stored in Postgres.
@@ -220,7 +220,7 @@ Then upload a document and ask about it:
 curl -s -X POST localhost:8000/documents -H "Content-Type: application/json" \
   -d '{"user_id": "u1", "title": "Salary slip", "text": "Your document text goes here."}'
 curl -s -X POST localhost:8000/ask -H "Content-Type: application/json" \
-  -d '{"question": "What is the secret code?"}'
+  -d '{"user_id": "u1", "question": "What is the secret code?"}'
 ```
 
 Or open http://localhost:8000/docs to try every endpoint from the browser.
@@ -251,6 +251,7 @@ Then restart llama-server with `--cache-ram 0` and run the probe again. Restart 
 - llama.cpp's cache behaviour changes between versions, so results are tied to the builds named above.
 - A delete clears the caches for every user, not only for one document, and clearing the RAM cache needs a build with `/prompt-cache/clear`.
 - Postgres can keep deleted rows inside its files until it runs `VACUUM`.
+- Search, reading and deleting are limited to one `user_id`, but the caller sends it. There is no login yet, so this is a filter, not real security.
 - Grimoire is a learning and research project, not a compliance tool.
 
 ## Related

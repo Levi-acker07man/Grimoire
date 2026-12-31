@@ -24,7 +24,7 @@ try:
     print("saved document", doc.id)
 
     query = fake_vector(1)
-    for chunk, score in store.search(db, query, k=2):
+    for chunk, score in store.search(db, query_vec=query, user_id="test", k=2):
         print(f"chunk {chunk.id}: {chunk.content!r}  similarity={score:.2f}")
 
     doc_id = doc.id
